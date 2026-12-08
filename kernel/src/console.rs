@@ -81,6 +81,14 @@ impl Console {
         self.fg = color;
     }
 
+    pub fn info(&self) -> FrameBufferInfo {
+        self.info
+    }
+
+    pub fn put_pixel_pub(&mut self, x: usize, y: usize, color: Color) {
+        self.put_pixel(x, y, color);
+    }
+
     fn put_pixel(&mut self, x: usize, y: usize, color: Color) {
         if x >= self.info.width || y >= self.info.height {
             return;

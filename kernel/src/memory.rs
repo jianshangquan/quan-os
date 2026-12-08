@@ -6,7 +6,7 @@ use x86_64::structures::paging::{
 use x86_64::{PhysAddr, VirtAddr};
 
 pub const HEAP_START: usize = 0x_4444_4444_0000;
-pub const HEAP_SIZE: usize = 2 * 1024 * 1024; // 2 MiB
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024; // 16 MiB (net rings + camera frames)
 
 #[global_allocator]
 pub static ALLOCATOR: LockedHeap = LockedHeap::empty();

@@ -29,14 +29,17 @@ fi
 
 rm -f "$SERIAL_LOG"
 
-# isa-debug-exit is unused; we kill QEMU after the prompt appears.
 "$QEMU_BIN" \
   -drive format=raw,file="$IMAGE" \
   -m 256M \
   -display none \
   -serial file:"$SERIAL_LOG" \
   -no-reboot \
-  -monitor none &
+  -monitor none \
+  -netdev user,id=net0 \
+  -device virtio-net-pci,netdev=net0 \
+  -device qemu-xhci,id=xhci \
+  -device usb-mouse,bus=xhci.0 &
 QEMU_PID=$!
 
 cleanup() {
@@ -45,11 +48,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-deadline=$((SECONDS + 45))
+deadline=$((SECONDS + 60))
 while (( SECONDS < deadline )); do
   if [[ -f "$SERIAL_LOG" ]] && grep -q 'quan>' "$SERIAL_LOG"; then
     echo "PASS: QuanOS banner/prompt found on serial"
-    grep -E 'QuanOS|quan>|heap|PIC' "$SERIAL_LOG" || true
+    grep -E 'QuanOS|quan>|heap|PIC|PCI|net |xHCI|usb' "$SERIAL_LOG" || true
     exit 0
   fi
   if ! kill -0 "$QEMU_PID" 2>/dev/null; then

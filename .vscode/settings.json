@@ -1,0 +1,8 @@
+{
+  "rust-analyzer.cargo.target": "x86_64-unknown-none",
+  "rust-analyzer.cargo.allTargets": false,
+  "rust-analyzer.check.allTargets": false,
+  "rust-analyzer.check.extraArgs": ["-p", "kernel"],
+  "rust-analyzer.cargo.extraArgs": ["-p", "kernel"],
+  "editor.gotoLocation.multipleDefinitions": "goto"
+}

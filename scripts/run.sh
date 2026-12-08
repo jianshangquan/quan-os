@@ -29,9 +29,16 @@ if ! command -v "$QEMU_BIN" >/dev/null 2>&1; then
   fi
 fi
 
+# NIC: virtio-net (primary). Alternate: -device e1000,netdev=net0
+# USB: qemu-xhci + a simple device for enumeration smoke tests.
+# Camera: attach a host webcam via UTM USB sharing or QEMU usb-host (platform-specific).
 echo "==> launching QEMU ($QEMU_BIN)"
 exec "$QEMU_BIN" \
   -drive format=raw,file="$IMAGE" \
   -m 256M \
   -serial stdio \
-  -no-reboot
+  -no-reboot \
+  -netdev user,id=net0 \
+  -device virtio-net-pci,netdev=net0 \
+  -device qemu-xhci,id=xhci \
+  -device usb-mouse,bus=xhci.0
