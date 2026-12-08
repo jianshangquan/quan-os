@@ -2,6 +2,25 @@
 
 A freestanding x86_64 kernel written in Rust. Boots under BIOS via [`bootloader`](https://github.com/rust-osdev/bootloader) 0.11, draws a framebuffer console, handles interrupts (PIC + PIT + PS/2 keyboard), and runs an interactive shell with **PCI**, **networking** (virtio-net / e1000), **USB (xHCI)**, and **camera** bring-up commands.
 
+## Memory / segmentation (`.env`)
+
+Edit the workspace [`.env`](.env) (see [`.env.example`](.env.example)), then rebuild the kernel. Values are baked in at compile time by [`kernel/build.rs`](kernel/build.rs):
+
+| Key | Meaning |
+|-----|---------|
+| `PAGE_SIZE` | Frame size in bytes (must be `4096` today) |
+| `HEAP_START` | Kernel heap virtual address |
+| `HEAP_SIZE_MIB` | Heap size in MiB |
+| `DF_STACK_PAGES` | Double-fault IST stack pages |
+| `KERNEL_STACK_SIZE_KIB` | Bootloader kernel stack (KiB) |
+| `SEGMENTATION_USER` | `1` installs ring-3 user code/data GDT segments |
+
+```sh
+# example
+HEAP_SIZE_MIB=32 SEGMENTATION_USER=1  # or edit .env
+cargo build -p kernel --target x86_64-unknown-none
+```
+
 ## Prerequisites
 
 - Rust nightly (pinned by `rust-toolchain.toml`) with target `x86_64-unknown-none`

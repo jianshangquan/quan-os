@@ -10,6 +10,7 @@ use bootloader_api::{entry_point, BootInfo};
 use core::panic::PanicInfo;
 
 mod camera;
+mod config;
 mod console;
 mod dma;
 mod font;
@@ -26,6 +27,7 @@ mod usb;
 pub static BOOTLOADER_CONFIG: BootloaderConfig = {
     let mut config = BootloaderConfig::new_default();
     config.mappings.physical_memory = Some(Mapping::Dynamic);
+    config.kernel_stack_size = config::KERNEL_STACK_SIZE;
     config
 };
 
@@ -51,7 +53,12 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     gdt::init();
     interrupts::init_idt();
-    println!("[ok] GDT + IDT");
+    println!(
+        "[ok] IDT | page={} B heap={} MiB @ {:#x}",
+        config::PAGE_SIZE,
+        config::HEAP_SIZE / (1024 * 1024),
+        config::HEAP_START
+    );
 
     let phys_offset = boot_info
         .physical_memory_offset

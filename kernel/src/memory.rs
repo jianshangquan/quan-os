@@ -5,8 +5,7 @@ use x86_64::structures::paging::{
 };
 use x86_64::{PhysAddr, VirtAddr};
 
-pub const HEAP_START: usize = 0x_4444_4444_0000;
-pub const HEAP_SIZE: usize = 16 * 1024 * 1024; // 16 MiB (net rings + camera frames)
+pub use crate::config::{HEAP_SIZE, HEAP_START, PAGE_SIZE};
 
 #[global_allocator]
 pub static ALLOCATOR: LockedHeap = LockedHeap::empty();
@@ -21,6 +20,10 @@ pub fn usable_memory_bytes() -> u64 {
 /// Approximate used heap bytes via free-list walk is not exposed; report capacity.
 pub fn heap_info() -> (usize, bool) {
     unsafe { (HEAP_SIZE, HEAP_INITIALIZED) }
+}
+
+pub fn page_size() -> usize {
+    PAGE_SIZE
 }
 
 pub struct BootInfoFrameAllocator {
@@ -55,7 +58,7 @@ impl BootInfoFrameAllocator {
         let regions = self.memory_regions.iter();
         let usable = regions.filter(|r| r.kind == MemoryRegionKind::Usable);
         let addr_ranges = usable.map(|r| r.start..r.end);
-        let frame_addresses = addr_ranges.flat_map(|r| r.step_by(4096));
+        let frame_addresses = addr_ranges.flat_map(|r| r.step_by(PAGE_SIZE));
         frame_addresses.map(|addr| PhysFrame::containing_address(PhysAddr::new(addr)))
     }
 }

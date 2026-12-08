@@ -104,6 +104,7 @@ fn execute(line: &str) {
         "mem" => {
             let usable = memory::usable_memory_bytes();
             let (heap_size, heap_ok) = memory::heap_info();
+            println!("page size: {} B (from .env)", memory::page_size());
             println!(
                 "usable RAM: {} KiB ({} bytes)",
                 usable / 1024,
@@ -114,6 +115,14 @@ fn execute(line: &str) {
                 heap_size / 1024,
                 memory::HEAP_START,
                 if heap_ok { "ready" } else { "not ready" }
+            );
+            println!(
+                "segmentation user rings: {}",
+                if crate::gdt::user_segments_enabled() {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
             );
         }
         "uptime" => {

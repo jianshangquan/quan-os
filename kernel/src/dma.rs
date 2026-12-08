@@ -58,9 +58,10 @@ impl DmaBuffer {
     }
 }
 
-/// Allocate `pages` contiguous 4KiB frames (contiguous in the bump allocator sense:
-/// successive frames from the usable map — good enough for QEMU DMA).
+/// Allocate `pages` contiguous frames (page size from `.env` / `config::PAGE_SIZE`).
 pub fn alloc_pages(pages: usize) -> Option<DmaBuffer> {
+    use crate::config::PAGE_SIZE;
+
     if pages == 0 {
         return None;
     }
@@ -72,7 +73,7 @@ pub fn alloc_pages(pages: usize) -> Option<DmaBuffer> {
         let next = alloc.allocate_frame()?;
         // Prefer contiguous; if not contiguous, still usable for virtio single-desc buffers
         // when we allocate one page at a time. For multi-page we require contiguity.
-        if next.start_address().as_u64() != last.start_address().as_u64() + 4096 {
+        if next.start_address().as_u64() != last.start_address().as_u64() + PAGE_SIZE as u64 {
             // Non-contiguous: for simplicity fail multi-page requests that aren't contiguous.
             // Single-page callers always succeed if a frame exists.
             if pages > 1 {
@@ -83,17 +84,19 @@ pub fn alloc_pages(pages: usize) -> Option<DmaBuffer> {
     }
     let phys = first.start_address();
     let virt = phys_to_virt(phys);
-    let size = pages * 4096;
+    let size = pages * PAGE_SIZE;
     let mut buf = DmaBuffer { phys, virt, size };
     buf.zero();
     Some(buf)
 }
 
 pub fn alloc_zeroed(size: usize) -> Option<DmaBuffer> {
-    let pages = size.div_ceil(4096).max(1);
+    use crate::config::PAGE_SIZE;
+
+    let pages = size.div_ceil(PAGE_SIZE).max(1);
     let mut buf = alloc_pages(pages)?;
     // Report logical size requested (page-rounded underlying).
-    buf.size = pages * 4096;
+    buf.size = pages * PAGE_SIZE;
     Some(buf)
 }
 
