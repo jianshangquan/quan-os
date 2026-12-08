@@ -1,6 +1,6 @@
 # QuanOS
 
-A freestanding x86_64 kernel written in Rust. Boots under BIOS via [`bootloader`](https://github.com/rust-osdev/bootloader) 0.11, draws a framebuffer console, handles interrupts (PIC + PIT + PS/2 keyboard), and runs an interactive shell with **PCI**, **networking** (virtio-net / e1000), **USB (xHCI)**, and **camera** bring-up commands.
+A freestanding x86_64 kernel written in Rust. Boots under BIOS via **[Limine](https://github.com/limine-bootloader/limine)** (bootable **ISO** + HDD), draws a framebuffer console, handles interrupts (PIC + PIT + PS/2 keyboard), mounts a **FAT16** volume, can **`exec`** ring-3 ELF programs, and includes a live-ISO **`install`** path. Shell also covers **PCI**, **networking** (virtio-net / e1000), **USB (xHCI)**, and **camera** bring-up.
 
 ## Memory / segmentation (`.env`)
 
@@ -12,19 +12,16 @@ Edit the workspace [`.env`](.env) (see [`.env.example`](.env.example)), then reb
 | `HEAP_START` | Kernel heap virtual address |
 | `HEAP_SIZE_MIB` | Heap size in MiB |
 | `DF_STACK_PAGES` | Double-fault IST stack pages |
-| `KERNEL_STACK_SIZE_KIB` | Bootloader kernel stack (KiB) |
-| `SEGMENTATION_USER` | `1` installs ring-3 user code/data GDT segments |
-
-```sh
-# example
-HEAP_SIZE_MIB=32 SEGMENTATION_USER=1  # or edit .env
-cargo build -p kernel --target x86_64-unknown-none
-```
+| `KERNEL_STACK_SIZE_KIB` | Limine stack size request (KiB) |
+| `SEGMENTATION_USER` | `1` installs ring-3 user code/data GDT segments (required for `exec`) |
+| `FS_LBA_START` | Absolute LBA of the FAT16 data partition (default `16384`) |
 
 ## Prerequisites
 
 - Rust nightly (pinned by `rust-toolchain.toml`) with target `x86_64-unknown-none`
 - QEMU (`brew install qemu`)
+- `xorriso` (`brew install xorriso`) for the bootable ISO
+- `mtools` (`brew install mtools`) for FAT seeding
 - On Apple Silicon, QEMU/UTM emulates x86_64
 
 ```sh
@@ -32,70 +29,79 @@ rustup target add x86_64-unknown-none
 rustup component add rust-src llvm-tools-preview
 ```
 
+Vendored Limine binaries live in [`third_party/limine/limine-binary`](third_party/limine/limine-binary); `make dist` builds the host `limine` tool there.
+
+## Disk / ISO (`dist/`)
+
+```sh
+make dist    # or: ./scripts/dist.sh
+```
+
+| Artifact | Role |
+|----------|------|
+| **`dist/quan-os.iso`** | Bootable CD (Limine El Torito) — **preferred for UTM** |
+| **`dist/quan-os.img`** | Bootable IDE disk (Limine + FAT16 data @ `FS_LBA_START`) |
+| **`dist/quan-os.qcow2`** | qcow2 of the disk (if `qemu-img` present) |
+
+The ISO embeds `boot/install.img` (a copy of the HDD image) as a Limine module for the shell `install` command.
+
 ## Run (QEMU)
 
 ```sh
-chmod +x scripts/*.sh
-./scripts/run.sh
+make run                 # ISO + blank install-target.img (default)
+QUANOS_BOOT=disk make run   # boot the IDE .img instead
 ```
 
-Default QEMU flags include:
-
-- `-netdev user,id=net0 -device virtio-net-pci,netdev=net0`
-- `-device qemu-xhci -device usb-mouse`
-
-Focus the QEMU window to type. Serial output is mirrored in your terminal.
-
-### Alternate NIC (e1000)
-
-```sh
-qemu-system-x86_64 -drive format=raw,file=target/quan-os.img -m 256M -serial stdio \
-  -netdev user,id=net0 -device e1000,netdev=net0 \
-  -device qemu-xhci,id=xhci -device usb-mouse,bus=xhci.0
-```
+Focus the QEMU window to type (PS/2). Serial is also on stdio.
 
 ## UTM
 
-1. Build `target/quan-os.img` with `./scripts/run.sh` (quit QEMU after build) or `mkimage`.
-2. Create an **Emulated** x86_64 VM, **Legacy BIOS** (not UEFI).
-3. Import `quan-os.img` as a raw disk.
-4. Add a virtio-net or e1000 NIC if UTM exposes device options; otherwise use the image with QEMU flags above.
-5. For a real webcam: use **USB sharing** / passthrough so the guest xHCI sees a UVC device. Then `camera status` / `camera start`.
+1. **Emulate** → **Other** → **x86_64** → machine **i440FX**, **UEFI off**
+2. Memory ≥ **256 MiB**
+3. **Preferred:** CD/DVD → `dist/quan-os.iso`, boot from CD (Legacy BIOS)
+4. Optional second IDE disk for `install`
+5. Or IDE disk → `dist/quan-os.img` (映像类型 **磁盘映像**, 接口 **IDE**)
+6. **Force PS/2 controller** for keyboard
+
+Re-browse the ISO/disk after every `make dist` (UTM copies files).
 
 ## Shell commands
 
 | Command | Action |
 |---------|--------|
 | `help` | List commands |
-| `pci` | List PCI devices |
-| `net` | NIC / IP / stats |
-| `ping <ip>` | ICMP echo (default guest IP `10.0.2.15`, gateway `10.0.2.2`) |
-| `udp <ip> <port> <msg>` | Send a UDP datagram |
-| `usb` | List USB devices on xHCI |
-| `camera status\|start\|stop\|snap` | UVC / preview (test pattern until isochronous UVC is fully wired) |
+| `pwd` / `cd` / `ls` / `cat` / `write` / `touch` / `mkdir` / `rm` | FAT16 on the IDE data partition |
+| `exec <file>` | Load a userspace ELF from FAT and run it in ring 3 (`HELLO` is seeded by `make dist`) |
+| `install [drive]` | Text setup wizard: confirm disk → progress bar → reboot hint |
+| `pci` / `net` / `ping` / `udp` / `usb` / `camera …` | Device bring-up |
 | `mem` / `uptime` / `about` | System info |
 | `reboot` / `halt` | Power control |
+
+Limine cmdline (optional): `cmdline: exec=HELLO` in [`limine-hdd.conf`](limine-hdd.conf) / ISO [`limine.conf`](limine.conf) auto-runs a program before the prompt.
+
+### Installer flow
+
+1. Attach a **blank IDE disk** (UTM: 磁盘映像, 接口 IDE) **and** the ISO as CD
+2. Boot from the CD — QuanOS offers **QuanOS Setup** (press `Y`)
+3. Confirm erase (`Y`), wait for the progress bar, then reboot / remove CD
+4. Or skip setup and run `install` later at `quan>`
 
 ## Tests
 
 ```sh
-./scripts/check-boot.sh   # banner + prompt
-./scripts/check-net.sh    # pci/net/usb/ping/camera via monitor keys
+make check-boot   # ISO serial smoke → quan>
+make check-net    # pci/net/usb/ping/camera via monitor keys
+make check        # both
 ```
 
 ## Layout
 
-- `kernel/` — `no_std` kernel (`x86_64-unknown-none`)
-- `mkimage/` — host tool → BIOS disk image
-- `scripts/` — build, run, and check helpers
-
-## Real hardware notes
-
-- Boot requires **BIOS** (or CSM); UEFI needs an APIC path not in this tree yet.
-- Networking: virtio-net (VMs) or Intel e1000-compatible NICs.
-- USB: PCI xHCI controllers (`class 0C:03:30`).
-- Camera: USB Video Class devices; full isochronous streaming is progressive — bring-up uses enumeration + framebuffer preview helpers.
+- `kernel/src/` — `boot` (Limine), `arch`, `mem`, `bus`, `block`, `console`, `input`, `shell`, `fs`, `proc`, `net`, `usb`, `camera`
+- `userspace/hello` — sample ring-3 ELF (`HELLO` on the data volume)
+- `third_party/limine/` — Limine BIOS binaries + install tool source
+- `scripts/` — `dist.sh`, `run.sh`, checks
+- `design/` — boot/about ASCII banner
 
 ## Non-goals (current)
 
-TCP/sockets/DHCP, MSI/IOAPIC, full USB hub/HID replacement, Wi-Fi/Bluetooth/audio.
+TCP/sockets/DHCP, MSI/IOAPIC, full USB hub/HID replacement, UEFI-first boot, Linux ABI / package manager.
