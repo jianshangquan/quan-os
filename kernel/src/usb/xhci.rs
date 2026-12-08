@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::dma::{self, DmaBuffer};
-use crate::pci;
+use crate::bus as pci;
+use crate::mem::dma::{self, DmaBuffer};
 use crate::println;
 
 use super::UsbDeviceInfo;

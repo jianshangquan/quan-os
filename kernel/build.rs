@@ -5,6 +5,16 @@ use std::path::PathBuf;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "x86_64".into());
+    let linker = manifest_dir.join(format!("linker-{arch}.ld"));
+    if linker.exists() {
+        println!("cargo:rustc-link-arg=-T{}", linker.display());
+        println!("cargo:rerun-if-changed={}", linker.display());
+    }
+    // Higher-half / Limine expects a non-PIC static executable.
+    println!("cargo:rustc-link-arg=-z");
+    println!("cargo:rustc-link-arg=max-page-size=0x1000");
+
     let env_path = manifest_dir
         .parent()
         .expect("kernel crate parent")
@@ -41,6 +51,7 @@ fn default_env() -> HashMap<String, String> {
         ("DF_STACK_PAGES".into(), "5".into()),
         ("KERNEL_STACK_SIZE_KIB".into(), "100".into()),
         ("SEGMENTATION_USER".into(), "0".into()),
+        ("FS_LBA_START".into(), "16384".into()),
     ])
 }
 

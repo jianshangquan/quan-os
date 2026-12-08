@@ -22,6 +22,9 @@ pub const KERNEL_STACK_SIZE: u64 =
 /// When true, GDT also installs ring-3 user code/data segments.
 pub const SEGMENTATION_USER: bool = parse_bool(env!("QUANOS_SEGMENTATION_USER"));
 
+/// Absolute LBA of the QuanOS FAT16 data partition (see scripts/dist.sh).
+pub const FS_LBA_START: u64 = parse_u64(env!("QUANOS_FS_LBA_START"));
+
 const fn parse_usize(s: &str) -> usize {
     parse_u64(s) as usize
 }

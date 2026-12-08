@@ -96,7 +96,7 @@ pub fn snap() -> Result<(), &'static str> {
     if UVC.lock().is_none() {
         return Err("no UVC device");
     }
-    crate::camera::draw_test_frame(crate::interrupts::uptime_ticks());
+    crate::camera::draw_test_frame(crate::arch::interrupts::uptime_ticks());
     println!("camera: snap (frame blitted)");
     Ok(())
 }

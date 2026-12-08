@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["kernel", "mkimage"]
-default-members = ["kernel", "mkimage"]
+members = ["kernel", "userspace/hello"]
+default-members = ["kernel"]
 
 [profile.dev]
 panic = "abort"

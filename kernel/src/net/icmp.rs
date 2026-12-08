@@ -1,7 +1,7 @@
 use super::ethernet::MacAddr;
 use super::ipv4::{self, PROTO_ICMP};
 use super::{Ipv4Addr, NetState};
-use crate::interrupts;
+use crate::arch::interrupts;
 
 pub fn handle(state: &mut NetState, src_mac: MacAddr, src_ip: Ipv4Addr, payload: &[u8]) {
     if payload.len() < 8 {

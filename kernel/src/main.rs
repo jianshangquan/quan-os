@@ -5,92 +5,100 @@
 // Sysroot `alloc` for freestanding heap types (Vec/String). Required with #![no_std].
 extern crate alloc;
 
-use bootloader_api::config::{BootloaderConfig, Mapping};
-use bootloader_api::{entry_point, BootInfo};
 use core::panic::PanicInfo;
 
+mod arch;
+mod block;
+mod boot;
+mod bus;
 mod camera;
 mod config;
 mod console;
-mod dma;
-mod font;
-mod gdt;
-mod interrupts;
-mod keyboard;
-mod memory;
+mod fs;
+mod input;
+mod mem;
 mod net;
-mod pci;
-mod serial;
+mod proc;
 mod shell;
 mod usb;
 
-pub static BOOTLOADER_CONFIG: BootloaderConfig = {
-    let mut config = BootloaderConfig::new_default();
-    config.mappings.physical_memory = Some(Mapping::Dynamic);
-    config.kernel_stack_size = config::KERNEL_STACK_SIZE;
-    config
-};
+#[no_mangle]
+pub extern "C" fn kmain() -> ! {
+    console::serial::init();
 
-entry_point!(kernel_main, config = &BOOTLOADER_CONFIG);
+    let boot_info = boot::init();
+    if console::CONSOLE.lock().is_none() {
+        serial_println!("[warn] no framebuffer — serial console only");
+    }
 
-fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
-    serial::init();
-
-    let framebuffer = boot_info.framebuffer.as_mut().expect("no framebuffer");
-    console::init(framebuffer);
-
+    // First-boot banner from design/quan-os.txt (baked in at compile time).
+    const BANNER: &str = include_str!("../../design/quan-os.txt");
     if let Some(console) = console::CONSOLE.lock().as_mut() {
         console.set_fg(console::Color::CYAN);
     }
-    println!("================================");
-    println!("  QuanOS 0.1.0");
-    println!("  freestanding x86_64 kernel");
-    println!("================================");
+    for line in BANNER.lines() {
+        if line.chars().all(|c| c.is_whitespace()) {
+            continue;
+        }
+        println!("{line}");
+    }
     if let Some(console) = console::CONSOLE.lock().as_mut() {
         console.set_fg(console::Color::WHITE);
     }
+    println!("  QuanOS 0.1.0 - freestanding x86_64 kernel");
     println!();
 
-    gdt::init();
-    interrupts::init_idt();
+    arch::gdt::init();
+    arch::interrupts::init_idt();
     println!(
-        "[ok] IDT | page={} B heap={} MiB @ {:#x}",
+        "[ok] IDT - page={} B heap={} MiB @ {:#x}",
         config::PAGE_SIZE,
         config::HEAP_SIZE / (1024 * 1024),
         config::HEAP_START
     );
 
-    let phys_offset = boot_info
-        .physical_memory_offset
-        .into_option()
-        .expect("physical memory not mapped");
-    let phys_offset = x86_64::VirtAddr::new(phys_offset);
-    let mut mapper = unsafe { memory::init(phys_offset) };
-    let mut frame_allocator =
-        unsafe { memory::BootInfoFrameAllocator::init(&boot_info.memory_regions) };
+    let phys_offset = x86_64::VirtAddr::new(boot_info.hhdm_offset);
+    let mut mapper = unsafe { mem::init(phys_offset) };
+    let mut frame_allocator = unsafe { mem::BootInfoFrameAllocator::init(boot_info) };
 
-    memory::init_heap(&mut mapper, &mut frame_allocator).expect("heap init failed");
+    mem::init_heap(&mut mapper, &mut frame_allocator).expect("heap init failed");
     println!(
         "[ok] heap {} KiB | usable RAM {} KiB",
-        memory::HEAP_SIZE / 1024,
-        memory::usable_memory_bytes() / 1024
+        mem::HEAP_SIZE / 1024,
+        mem::usable_memory_bytes() / 1024
     );
 
-    // Remaining frames go to the DMA allocator for device rings/buffers.
-    dma::init(phys_offset, frame_allocator);
+    // Legacy/local APIC + common high PCI hole (i440FX).
+    for (start, end) in [
+        (0xfec0_0000u64, 0xff00_0000u64),
+        (0xfe00_0000u64, 0xfec0_0000u64),
+        (0xe000_0000u64, 0xf000_0000u64),
+    ] {
+        let _ = mem::map_physical_range(&mut mapper, &mut frame_allocator, phys_offset, start, end);
+    }
+    println!("[ok] legacy MMIO windows mapped");
 
-    pci::init();
-    pci::print_devices();
+    bus::init();
+    bus::print_devices();
+    // Q35/virtio often put BARs at 0xc0000000+ — map each BAR explicitly.
+    bus::pci::map_mmio_bars(&mut mapper, &mut frame_allocator, phys_offset);
+
+    mem::dma::init(phys_offset, frame_allocator);
 
     net::init();
     usb::init();
+    fs::init();
 
-    interrupts::init_pics();
-    interrupts::init_pit();
+    proc::init(phys_offset);
+
+    arch::interrupts::init_pics();
+    arch::interrupts::init_pit();
+    input::init();
     x86_64::instructions::interrupts::enable();
-    println!("[ok] PIC + PIT + interrupts");
+    println!("[ok] PIC + PIT + PS/2 + interrupts");
     println!();
     println!("Type `help` for commands.");
+    println!("(If keys fail: capture mouse in UTM, or type in Serial.)");
     println!();
 
     shell::run();
@@ -98,7 +106,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    serial::force_unlock();
+    console::serial::force_unlock();
     console::force_unlock();
     println!("KERNEL PANIC: {info}");
     x86_64::instructions::interrupts::disable();

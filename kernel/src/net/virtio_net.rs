@@ -2,8 +2,8 @@
 
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::dma::{self, DmaBuffer};
-use crate::pci::{self, PciDevice};
+use crate::bus::{self as pci, PciDevice};
+use crate::mem::dma::{self, DmaBuffer};
 
 use super::ethernet::MacAddr;
 
