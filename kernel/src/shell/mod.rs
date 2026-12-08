@@ -38,22 +38,25 @@ pub fn run() -> ! {
         net::poll();
         usb::poll();
 
-        // While a key is held, spin so software typematic can fire between PIT
-        // ticks; otherwise sleep until the next interrupt.
-        if input::key_held() {
-            x86_64::instructions::interrupts::enable();
-            core::hint::spin_loop();
-        } else {
-            x86_64::instructions::interrupts::enable_and_hlt();
-        }
+        // Always sleep on PIT so soft-repeat advances on a steady clock.
+        x86_64::instructions::interrupts::enable_and_hlt();
         ed.tick_blink();
 
-        while let Some(key) = input::read_key() {
-            match key {
-                DecodedKey::Unicode(c) => handle_char(c, &mut ed),
-                DecodedKey::RawKey(code) => handle_raw(code, &mut ed),
-            }
+        // Drain real key events first so soft-repeat cannot starve typing.
+        while let Some(key) = input::read_key_hw() {
+            dispatch_key(key, &mut ed);
         }
+        // At most one synthesized repeat per timer tick while held.
+        if let Some(key) = input::read_key_repeat() {
+            dispatch_key(key, &mut ed);
+        }
+    }
+}
+
+fn dispatch_key(key: DecodedKey, ed: &mut Editor) {
+    match key {
+        DecodedKey::Unicode(c) => handle_char(c, ed),
+        DecodedKey::RawKey(code) => handle_raw(code, ed),
     }
 }
 
@@ -110,6 +113,9 @@ fn handle_char(c: char, ed: &mut Editor) {
             commands::execute(&ed.line);
             ed.line.clear();
             ed.cursor = 0;
+            // Missed key-ups (common in UTM) can leave backspace/ctrl "held"
+            // and make the next prompt look dead — reset input state.
+            input::clear_input();
             prompt();
             ed.reset_after_prompt();
         }

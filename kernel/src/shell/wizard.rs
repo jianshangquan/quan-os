@@ -29,9 +29,11 @@ pub fn maybe_offer_on_boot() {
         return;
     }
 
-    println!("Type Y / Enter to start, N to skip (Serial console also works).");
+    println!("Type Y / Enter to start, N to skip.");
+    println!("(No keyboard? Wait 8s to skip, or boot menu: auto-install.)");
     print!("Start installer now? [Y/n] ");
-    if !confirm_default_yes() {
+    // Timeout skips (not install) so a dead UTM keyboard still reaches quan>.
+    if !confirm_default_yes_timeout_skip() {
         println!("Skipped. Run `install` later from the shell.");
         println!();
         return;
@@ -246,7 +248,7 @@ fn draw_progress(pct: u32) {
 }
 
 fn flush_keys() {
-    while input::read_key().is_some() {}
+    input::clear_input();
 }
 
 fn wait_unicode() -> char {
@@ -255,7 +257,11 @@ fn wait_unicode() -> char {
         x86_64::instructions::interrupts::enable_and_hlt();
         while let Some(key) = input::read_key() {
             match key {
-                DecodedKey::Unicode(c) if c != '\0' => return c,
+                DecodedKey::Unicode(c) if c != '\0' => {
+                    // Swallow bounce; leave hardware alone.
+                    input::clear_input();
+                    return c;
+                }
                 _ => {}
             }
         }
@@ -267,22 +273,38 @@ fn wait_unicode_or_timeout(timeout_ticks: u64, default: char) -> char {
     flush_keys();
     let start = crate::arch::interrupts::uptime_ticks();
     loop {
-        x86_64::instructions::interrupts::enable_and_hlt();
+        // Poll without only-hlt so soft paths still run under load.
+        x86_64::instructions::interrupts::enable();
         while let Some(key) = input::read_key() {
             match key {
-                DecodedKey::Unicode(c) if c != '\0' => return c,
+                DecodedKey::Unicode(c) if c != '\0' => {
+                    input::clear_input();
+                    return c;
+                }
                 _ => {}
             }
         }
         if crate::arch::interrupts::uptime_ticks().wrapping_sub(start) >= timeout_ticks {
+            input::clear_input();
             return default;
         }
+        x86_64::instructions::hlt();
     }
 }
 
+fn confirm_default_yes_timeout_skip() -> bool {
+    const TIMEOUT: char = '\u{1}';
+    let c = wait_unicode_or_timeout(800, TIMEOUT);
+    if c == TIMEOUT {
+        println!("n (auto)");
+        return false;
+    }
+    println!("{c}");
+    !matches!(c, 'n' | 'N')
+}
+
 fn confirm_default_yes() -> bool {
-    // 15s auto-yes so a dead keyboard cannot brick the live ISO install path.
-    const TIMEOUT: char = '\u{1}'; // private sentinel = timed out
+    const TIMEOUT: char = '\u{1}';
     let c = wait_unicode_or_timeout(1500, TIMEOUT);
     if c == TIMEOUT {
         println!("y (auto)");

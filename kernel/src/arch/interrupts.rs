@@ -118,8 +118,10 @@ extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFr
 extern "x86-interrupt" fn keyboard_interrupt_handler(_stack_frame: InterruptStackFrame) {
     use x86_64::instructions::port::Port;
 
-    let mut port = Port::new(0x60);
-    let scancode: u8 = unsafe { port.read() };
+    // IRQ1 is the keyboard line. Always read 0x60 to EOI the 8042; do not
+    // filter status bit5 (AUX) — QEMU/UTM often leaves it unreliable and that
+    // was dropping every key.
+    let scancode: u8 = unsafe { Port::<u8>::new(0x60).read() };
     crate::input::push_scancode(scancode);
 
     unsafe {
