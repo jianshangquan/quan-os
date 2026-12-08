@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["kernel", "mkimage"]
+default-members = ["kernel", "mkimage"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
