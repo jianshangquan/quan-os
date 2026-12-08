@@ -1,5 +1,14 @@
 /target
 **/target
+/dist/
 *.img
+*.qcow2
+*.iso
 .DS_Store
 *.log
+third_party/limine/limine-binary/limine
+third_party/limine/limine-binary/*.o
+third_party/limine-binary.zip
+
+third_party/limine/limine-binary/limine.dSYM/
+third_party/limine/limine-binary/limine-tool-windows-x86/
