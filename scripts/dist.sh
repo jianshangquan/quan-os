@@ -11,6 +11,7 @@ export RUSTFLAGS="${RUSTFLAGS:--C relocation-model=static}"
 
 KERNEL_ELF="target/x86_64-unknown-none/debug/kernel"
 HELLO_ELF="target/x86_64-unknown-none/debug/hello"
+NANO_ELF="target/x86_64-unknown-none/debug/nano"
 DIST_DIR="${ROOT}/dist"
 IMAGE="${DIST_DIR}/quan-os.img"
 ISO="${DIST_DIR}/quan-os.iso"
@@ -32,8 +33,8 @@ fi
 echo "==> building kernel"
 cargo build -p kernel --target x86_64-unknown-none
 
-echo "==> building userspace hello"
-cargo build -p hello --target x86_64-unknown-none
+echo "==> building userspace hello + nano"
+cargo build -p hello -p nano --target x86_64-unknown-none
 
 BYTES=$((PAD_MIB * 1024 * 1024))
 SECTORS=$((BYTES / 512))
@@ -133,10 +134,12 @@ if command -v mcopy >/dev/null 2>&1; then
   mcopy -i "$DATA_IMG" "$SEED_DIR/README.TXT" ::README.TXT || true
   [[ -f "$SEED_DIR/BANNER.TXT" ]] && mcopy -i "$DATA_IMG" "$SEED_DIR/BANNER.TXT" ::BANNER.TXT || true
   mcopy -i "$DATA_IMG" "$HELLO_ELF" ::HELLO || true
+  mcopy -i "$DATA_IMG" "$NANO_ELF" ::NANO || true
 else
   put_file "$DATA_IMG" "$SEED_DIR/README.TXT" README.TXT
   [[ -f "$SEED_DIR/BANNER.TXT" ]] && put_file "$DATA_IMG" "$SEED_DIR/BANNER.TXT" BANNER.TXT
   put_file "$DATA_IMG" "$HELLO_ELF" HELLO
+  put_file "$DATA_IMG" "$NANO_ELF" NANO
 fi
 
 echo "==> merging partitions into disk image"
@@ -161,8 +164,10 @@ cp "${LIMINE_DIR}/limine-bios.sys" "$ISO_ROOT/boot/limine/"
 cp "${LIMINE_DIR}/limine-bios-cd.bin" "$ISO_ROOT/boot/limine/"
 cp "${LIMINE_DIR}/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/" 2>/dev/null || true
 cp "${LIMINE_DIR}/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/" 2>/dev/null || true
-# Install payload module (full HDD image)
+# Install payload module (full HDD image) + userspace ELFs for live `exec`/`nano`
 cp "$IMAGE" "$ISO_ROOT/boot/install.img"
+cp "$HELLO_ELF" "$ISO_ROOT/boot/hello.elf"
+cp "$NANO_ELF" "$ISO_ROOT/boot/nano.elf"
 
 if ! command -v xorriso >/dev/null 2>&1; then
   echo "xorriso required for bootable ISO (brew install xorriso)" >&2

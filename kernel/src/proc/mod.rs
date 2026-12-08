@@ -12,6 +12,9 @@ use x86_64::structures::paging::{
 };
 use x86_64::VirtAddr;
 
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::arch::gdt;
 use crate::fs::vfs;
 use crate::mem::dma;
@@ -23,6 +26,7 @@ static PHYS_OFFSET: Mutex<Option<VirtAddr>> = Mutex::new(None);
 static KERNEL_CR3: AtomicU64 = AtomicU64::new(0);
 static KERNEL_RSP: AtomicU64 = AtomicU64::new(0);
 static USER_EXIT_CODE: AtomicU64 = AtomicU64::new(0);
+static EXEC_ARGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 const USER_STACK_TOP: u64 = 0x0000_7FFF_FFFF_F000;
 const USER_STACK_PAGES: usize = 16;
@@ -65,8 +69,13 @@ fn create_user_mapper() -> Result<(OffsetPageTable<'static>, PhysFrame), &'stati
     unsafe {
         let new_l4 = table_at(new_l4_frame, offset);
         let cur = active_l4(offset);
-        for i in 256..512 {
-            new_l4[i] = cur[i].clone();
+        // Copy every present PML4 entry (not only the higher half). The kernel
+        // heap lives at a low canonical address; syscalls still run on this CR3
+        // and need those maps. Kernel pages stay non-user-accessible.
+        for i in 0..512 {
+            if !cur[i].is_unused() {
+                new_l4[i] = cur[i].clone();
+            }
         }
         let mapper = OffsetPageTable::new(new_l4, offset);
         Ok((mapper, new_l4_frame))
@@ -95,8 +104,17 @@ fn map_user_range(
     let mut fa = FrameAllocShim;
     use x86_64::structures::paging::mapper::MapToError;
     for page in Page::range_inclusive(start_page, end_page) {
-        // Skip pages already mapped by an earlier overlapping PT_LOAD.
         if mapper.translate_page(page).is_ok() {
+            // ELF segments often share a page (rodata|data). Upgrade to writable
+            // when a later PT_LOAD needs it.
+            if writable {
+                unsafe {
+                    mapper
+                        .update_flags(page, flags)
+                        .map_err(|_| "proc: update_flags")?
+                        .flush();
+                }
+            }
             continue;
         }
         let frame = fa.allocate_frame().ok_or("proc: map OOM")?;
@@ -134,15 +152,45 @@ fn write_user(mapper: &OffsetPageTable, dest: VirtAddr, data: &[u8]) -> Result<(
     Ok(())
 }
 
+pub fn kernel_cr3() -> u64 {
+    KERNEL_CR3.load(Ordering::SeqCst)
+}
+
+pub fn exec_argc() -> usize {
+    EXEC_ARGS.lock().len()
+}
+
+pub fn exec_arg(index: usize) -> Option<String> {
+    EXEC_ARGS.lock().get(index).cloned()
+}
+
 /// Load `path` from FAT, enter ring 3, return process exit code.
-pub fn exec(path: &str) -> Result<u64, &'static str> {
+/// `args` is exposed to the process via syscalls argc/arg (index 0 = path).
+pub fn exec(path: &str, args: &[&str]) -> Result<u64, &'static str> {
     if !gdt::user_segments_enabled() {
         return Err("proc: user segments disabled");
     }
     let (user_cs, user_ds) = gdt::user_selectors().ok_or("proc: no user selectors")?;
 
-    let image = vfs::cat(path)?;
-    let loaded = elf::parse_loadable(&image)?;
+    {
+        let mut stored = EXEC_ARGS.lock();
+        stored.clear();
+        stored.push(String::from(path));
+        for a in args {
+            stored.push(String::from(*a));
+        }
+    }
+
+    let image;
+    let image_ref: &[u8] = if let Ok(v) = vfs::cat(path) {
+        image = v;
+        &image
+    } else if let Some(m) = crate::boot::user_program_module(path) {
+        m
+    } else {
+        return Err("proc: program not found (FAT or Limine module)");
+    };
+    let loaded = elf::parse_loadable(image_ref)?;
 
     let (mut mapper, l4_frame) = create_user_mapper()?;
 

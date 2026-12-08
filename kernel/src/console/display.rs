@@ -202,6 +202,10 @@ impl Console {
         (self.col, self.row)
     }
 
+    pub fn dims(&self) -> (usize, usize) {
+        (self.cols, self.rows)
+    }
+
     pub fn set_pos(&mut self, col: usize, row: usize) {
         self.col = col.min(self.cols.saturating_sub(1));
         self.row = row.min(self.rows.saturating_sub(1));

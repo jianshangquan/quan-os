@@ -24,7 +24,7 @@ pub fn run() -> ! {
     }
     if let Some(cmd) = crate::boot::cmdline_exec() {
         println!("(cmdline) exec {cmd}");
-        match crate::proc::exec(cmd) {
+        match crate::proc::exec(cmd, &[]) {
             Ok(code) => println!("exit status {code}"),
             Err(e) => println!("exec: {e}"),
         }

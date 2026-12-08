@@ -179,19 +179,35 @@ pub fn init() -> &'static BootInfo {
     }
 }
 
-/// Optional Limine module named like `install.img` / `quan-os.img` for the installer.
-pub fn install_module() -> Option<&'static [u8]> {
+fn module_by_basename(want: &str) -> Option<&'static [u8]> {
     let resp = MODULE_REQUEST.get_response()?;
     for module in resp.modules() {
         let path = core::str::from_utf8(module.path().to_bytes()).unwrap_or("");
         let name = path.rsplit('/').next().unwrap_or(path);
-        if name.eq_ignore_ascii_case("install.img")
-            || name.eq_ignore_ascii_case("quan-os.img")
-        {
+        if name.eq_ignore_ascii_case(want) {
             let addr = module.addr();
             let size = module.size() as usize;
             return Some(unsafe { core::slice::from_raw_parts(addr, size) });
         }
     }
     None
+}
+
+/// Optional Limine module named like `install.img` / `quan-os.img` for the installer.
+pub fn install_module() -> Option<&'static [u8]> {
+    module_by_basename("install.img").or_else(|| module_by_basename("quan-os.img"))
+}
+
+/// Userspace ELF carried as a Limine module (live ISO fallback when not on FAT).
+pub fn user_program_module(name: &str) -> Option<&'static [u8]> {
+    // Accept `NANO`, `nano`, `nano.elf`, etc.
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let stem = base.split('.').next().unwrap_or(base);
+    module_by_basename(base)
+        .or_else(|| module_by_basename(&alloc::format!("{stem}.elf")))
+        .or_else(|| {
+            // Case variants commonly used on FAT 8.3
+            let upper = stem.to_ascii_uppercase();
+            module_by_basename(&upper).or_else(|| module_by_basename(&alloc::format!("{upper}.ELF")))
+        })
 }

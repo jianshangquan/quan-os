@@ -71,7 +71,8 @@ Re-browse the ISO/disk after every `make dist` (UTM copies files).
 |---------|--------|
 | `help` | List commands |
 | `pwd` / `cd` / `ls` / `cat` / `write` / `touch` / `mkdir` / `rm` | FAT16 on the IDE data partition |
-| `exec <file>` | Load a userspace ELF from FAT and run it in ring 3 (`HELLO` is seeded by `make dist`) |
+| `exec <file>` | Load a userspace ELF from FAT and run it in ring 3 (`HELLO` / `NANO` seeded by `make dist`) |
+| `nano [file]` | Userspace nano-style editor (`^O` save, `^X` exit) |
 | `install [drive]` | Text setup wizard: confirm disk → progress bar → reboot hint |
 | `pci` / `net` / `ping` / `udp` / `usb` / `camera …` | Device bring-up |
 | `mem` / `uptime` / `about` | System info |
@@ -98,6 +99,7 @@ make check        # both
 
 - `kernel/src/` — `boot` (Limine), `arch`, `mem`, `bus`, `block`, `console`, `input`, `shell`, `fs`, `proc`, `net`, `usb`, `camera`
 - `userspace/hello` — sample ring-3 ELF (`HELLO` on the data volume)
+- `userspace/nano` — nano-style text editor (`NANO` on the data volume)
 - `third_party/limine/` — Limine BIOS binaries + install tool source
 - `scripts/` — `dist.sh`, `run.sh`, checks
 - `design/` — boot/about ASCII banner

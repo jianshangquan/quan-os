@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kernel", "userspace/hello"]
+members = ["kernel", "userspace/hello", "userspace/nano"]
 default-members = ["kernel"]
 
 [profile.dev]

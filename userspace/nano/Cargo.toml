@@ -1,0 +1,10 @@
+[package]
+name = "nano"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+
+[[bin]]
+name = "nano"
+path = "src/main.rs"

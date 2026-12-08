@@ -38,6 +38,7 @@ pub(crate) fn execute(line: &str) {
             println!("  about             QuanOS info");
             println!("  pwd / cd / ls / cat / write / touch / mkdir / rm");
             println!("  exec <file>       run userspace ELF from FAT");
+            println!("  nano [file]       userspace text editor (Ctrl+O save, Ctrl+X exit)");
             println!("  install [drive]   text setup wizard → write OS to IDE disk");
             println!("  reboot            reboot the machine");
             println!("  halt              halt the CPU");
@@ -277,13 +278,24 @@ pub(crate) fn execute(line: &str) {
             }
         }
         "exec" => {
-            if args.len() != 1 {
-                println!("usage: exec <file>");
+            if args.is_empty() {
+                println!("usage: exec <file> [args…]");
                 return;
             }
-            match crate::proc::exec(args[0]) {
+            match crate::proc::exec(args[0], &args[1..]) {
                 Ok(code) => println!("exit status {code}"),
                 Err(e) => println!("exec: {e}"),
+            }
+        }
+        "nano" => {
+            let file = args.first().copied().unwrap_or("UNTITLED");
+            match crate::proc::exec("NANO", &[file]) {
+                Ok(code) => {
+                    if code != 0 {
+                        println!("nano: exit status {code}");
+                    }
+                }
+                Err(e) => println!("nano: {e} (is NANO on the FAT volume?)"),
             }
         }
         "install" => {
